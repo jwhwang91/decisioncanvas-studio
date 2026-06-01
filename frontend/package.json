@@ -1,0 +1,23 @@
+{
+  "name": "decisioncanvas-studio-frontend",
+  "version": "0.3.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "next lint"
+  },
+  "dependencies": {
+    "@types/node": "latest",
+    "@types/react": "latest",
+    "@types/react-dom": "latest",
+    "lightweight-charts": "^4.2.0",
+    "next": "latest",
+    "react": "latest",
+    "react-dom": "latest",
+    "typescript": "latest",
+    "@xyflow/react": "^12.10.0"
+  },
+  "devDependencies": {}
+}

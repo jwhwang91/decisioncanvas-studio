@@ -1,0 +1,63 @@
+# ============================================================
+# DecisionCanvas Studio — Public Core .gitignore
+# ============================================================
+
+# Private packages and local-only domain assets — NEVER commit
+_private/
+packages/trading_ict/
+templates/
+resources/
+
+# Runtime user data — credentials, history, logs, databases
+data/
+*.db
+*.db-shm
+*.db-wal
+
+# Secrets
+.env
+.env.*
+!.env.example
+**/credentials.json
+
+# Private internal documents
+APPLY_*.md
+APPLY_*.txt
+PATCH_FILE_LIST.txt
+PROJECT_CONTEXT.md
+README_LAUNCHER_PATCH.txt
+REMOVE_AFTER_PATCH.txt
+docs/DECISIONCANVAS_STUDIO_CLAUDE_CODE_HANDOFF.md
+docs/resources-and-prompts.md
+docs/api-knowledge-setup.md
+docs/history-lifecycle.md
+docs/migration-to-canvas-studio.md
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.Python
+*.egg-info/
+dist/
+build/
+.venv/
+venv/
+.pytest_cache/
+
+# Node / Next.js
+node_modules/
+.next/
+.turbo/
+frontend/out/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# OS / editor
+.DS_Store
+Thumbs.db
+*.swp
+.vscode/
+.idea/

@@ -1,0 +1,28 @@
+{
+  "mode": "setup",
+  "symbol": "GRASSUSDT",
+  "direction": "SHORT",
+  "grade": "A+",
+  "entry": {
+    "type": "limit",
+    "price": 0.52
+  },
+  "stop_loss": {
+    "price": 0.57
+  },
+  "take_profits": [
+    {
+      "price": 0.40,
+      "pct": 0.5
+    },
+    {
+      "price": 0.3163,
+      "pct": 0.5
+    }
+  ],
+  "rr_ratio": 3.23,
+  "leverage": 5,
+  "invalidation": "4H close above bearish invalidation zone or target-symbol strength persists against short thesis.",
+  "timeout_condition": "No downside sponsorship within 1H after entry-zone touch.",
+  "notes": "Demo setup inspired by the GRASS case lesson. This should trigger strict risk-gate behavior."
+}

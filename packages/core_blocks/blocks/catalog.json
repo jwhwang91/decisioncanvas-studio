@@ -1,0 +1,5 @@
+{
+  "package_id": "core_blocks",
+  "implementation": "frontend/src/packages/coreBlocks.ts",
+  "note": "Built-in generic block definitions. Package installation API is planned; current registry exposes built-in packs."
+}

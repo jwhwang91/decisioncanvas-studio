@@ -1,0 +1,38 @@
+id: core_blocks
+name: Core Workflow Blocks
+version: 0.1.0
+kind: core
+enabled: true
+built_in: true
+description: Generic input, document, agent, validation, routing, storage, credential and audit blocks available to every workflow package.
+block_types:
+  - human_input
+  - document_parser
+  - schema_validator
+  - python_validator
+  - data_source
+  - transform
+  - python_transform
+  - knowledge_base
+  - agent
+  - safety_gate
+  - manual_route_switch
+  - router
+  - visualization
+  - usage_cost_monitor
+  - storage
+  - human_approval
+  - credential_manager
+templates:
+  - id: hello_agent_pipeline
+    name: Hello Agent Pipeline
+    domain: core
+    description: Minimal example workflow showing text input, agent review, human approval, output storage and cost monitoring. Start here for any new domain package.
+    path: templates/hello_agent_pipeline/workflow.json
+required_credentials: []
+capabilities:
+  - generic_artifact_input
+  - text_json_pdf_docx_markdown_csv
+  - typed_ports
+  - manual_route_selection
+  - provider_agnostic_agents
