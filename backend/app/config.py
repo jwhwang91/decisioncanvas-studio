@@ -17,6 +17,11 @@ class Settings(BaseSettings):
     app_env: str = "development"
     demo_mode: bool = False
     agent_mode: Literal["mock", "api"] = "mock"
+    allow_live_orders: bool = False
+    # When true (and not demo_mode), market source blocks fetch real read-only OHLCV from
+    # Binance via ccxt. Set to false (or demo_mode=true) to use deterministic mock candles —
+    # e.g. for offline/CI runs. Falls back to mock automatically if a fetch fails.
+    live_market_data: bool = True
 
     project_root: Path = PROJECT_ROOT
     packages_dir: Path = PROJECT_ROOT / "packages"
@@ -34,6 +39,10 @@ class Settings(BaseSettings):
     anthropic_model: str = "claude-sonnet-4-6"
     ollama_base_url: str = "http://localhost:11434"
     ollama_model: str = "local-model"
+
+    # CoinMarketCap (read-only macro data): true BTC dominance for the regime read. Optional —
+    # when unset the market-packet builder falls back to the relative-strength dominance proxy.
+    cmc_api_key: str | None = None
 
     model_config = SettingsConfigDict(
         env_file=(str(PROJECT_ROOT / ".env"), str(PROJECT_ROOT / "backend" / ".env")),

@@ -82,6 +82,7 @@ export type ProviderInfo = {
   id: string;
   label: string;
   status: string;
+  models: string[];
   capabilities: {
     structured_output: boolean;
     local_runtime: boolean;

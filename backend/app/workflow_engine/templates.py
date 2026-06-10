@@ -39,6 +39,32 @@ def load_template(template_id: str) -> WorkflowDefinition:
     return WorkflowDefinition.model_validate_json(path.read_text(encoding="utf-8"))
 
 
+def resolve_template_resource(template_id: str, relative_path: str) -> str | None:
+    """Return the text of a template-relative resource (prompt / schema), or ``None``.
+
+    Resources live alongside the template's ``workflow.json`` (e.g. ``prompts/...``,
+    ``schemas/...``). A path-traversal guard keeps reads inside the template directory so a
+    crafted workflow JSON cannot read arbitrary files.
+    """
+    if not relative_path:
+        return None
+    package_path = find_package_template(template_id)
+    base = package_path.parent if package_path else (templates_root() / template_id)
+    try:
+        base_resolved = base.resolve()
+        candidate = (base / relative_path).resolve()
+    except OSError:
+        return None
+    if candidate != base_resolved and base_resolved not in candidate.parents:
+        return None  # escaped the template directory
+    if not candidate.is_file():
+        return None
+    try:
+        return candidate.read_text(encoding="utf-8")
+    except OSError:
+        return None
+
+
 def save_user_workflow(workflow: WorkflowDefinition) -> Path:
     root = get_settings().workflow_projects_dir / workflow.manifest.id
     root.mkdir(parents=True, exist_ok=True)

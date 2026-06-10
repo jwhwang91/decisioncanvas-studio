@@ -9,6 +9,11 @@ from app.config import get_settings
 from app.schemas import KnowledgeFileInfo, KnowledgeFileUploadRequest
 
 _ALLOWED_SUFFIXES = {".md", ".txt", ".pdf", ".json", ".yaml", ".yml"}
+# Suffixes whose text can be read directly. PDFs are uploadable but need the Document
+# Parser milestone before their text is extractable, so they are reported as unavailable.
+_TEXT_SUFFIXES = {".md", ".txt", ".json", ".yaml", ".yml"}
+# Defensive cap so an oversized collection can never blow up an agent's prompt/context.
+_MAX_KNOWLEDGE_CHARS = 200_000
 
 
 class KnowledgeLibrary:
@@ -60,3 +65,49 @@ class KnowledgeLibrary:
     def list(self, collection_id: str) -> list[KnowledgeFileInfo]:
         path = self._collection(collection_id)
         return [self._info(collection_id, item) for item in sorted(path.iterdir()) if item.is_file()]
+
+    def read(self, collection_id: str, *, max_chars: int = _MAX_KNOWLEDGE_CHARS) -> dict:
+        """Concatenate the readable text files of a collection into one knowledge payload.
+
+        Returns a dict usable directly as a ``KnowledgeContext`` payload:
+        ``knowledge_text`` (the concatenated content, each file prefixed with its name),
+        ``sources`` (files included), ``unavailable`` (PDFs / unreadable files skipped),
+        and ``char_count``. Truncates at ``max_chars`` and records a marker if it does.
+        """
+        path = self._collection(collection_id)
+        chunks: list[str] = []
+        sources: list[str] = []
+        unavailable: list[str] = []
+        total = 0
+        truncated = False
+        for item in sorted(path.iterdir()):
+            if not item.is_file():
+                continue
+            suffix = item.suffix.lower()
+            if suffix not in _TEXT_SUFFIXES:
+                unavailable.append(item.name)  # e.g. .pdf — needs the Document Parser
+                continue
+            try:
+                text = item.read_text(encoding="utf-8")
+            except (OSError, UnicodeDecodeError):
+                unavailable.append(item.name)
+                continue
+            remaining = max_chars - total
+            if remaining <= 0:
+                truncated = True
+                break
+            if len(text) > remaining:
+                text = text[:remaining]
+                truncated = True
+            chunks.append(f"## {item.name}\n{text}")
+            sources.append(item.name)
+            total += len(text)
+        knowledge_text = "\n\n".join(chunks)
+        if truncated:
+            knowledge_text += "\n\n[knowledge truncated at prototype size limit]"
+        return {
+            "knowledge_text": knowledge_text,
+            "sources": sources,
+            "unavailable": unavailable,
+            "char_count": total,
+        }

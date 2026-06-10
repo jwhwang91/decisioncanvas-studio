@@ -18,12 +18,14 @@ import {
   type NodeChange,
   type ReactFlowInstance,
 } from '@xyflow/react';
-import type { ProviderInfo, RuntimeExecutionStatus, RuntimeLogEvent, RuntimeLogLevel, RuntimeMode, WorkflowDefinition, WorkflowEdge, WorkflowEdgeRouting, WorkflowNode, WorkflowValidation } from '@/types/workflow';
-import { fetchProviders, fetchWorkflowTemplate, saveWorkflow, validateWorkflow } from '@/lib/api';
+import type { ProviderInfo, RuntimeExecutionStatus, RuntimeLogEvent, RuntimeLogLevel, RuntimeMode, WorkflowDefinition, WorkflowEdge, WorkflowNode, WorkflowValidation } from '@/types/workflow';
+import { fetchProviders, fetchWorkflowTemplate, runWorkflow, saveWorkflow, validateWorkflow, type RuntimeStreamEvent } from '@/lib/api';
 import { useAllBlocks } from './useAllBlocks';
 import BlockPalette, { BLOCK_DRAG_MIME } from './BlockPalette';
 import NodeConfigPanel from './NodeConfigPanel';
 import BlockOutputPanel, { type BlockRuntimeOutput } from './BlockOutputPanel';
+import EdgeDataPanel, { type EdgePreview } from './EdgeDataPanel';
+import { useDraggablePanel } from './useDraggablePanel';
 import SimulinkEdge from './SimulinkEdge';
 import WorkflowNodeCard, { type PortActivation } from './WorkflowNodeCard';
 import WorkflowValidationPanel from './WorkflowValidationPanel';
@@ -45,16 +47,9 @@ type CanvasEdgeData = {
   branchCount?: number;
   netId?: string;
   netHighlighted?: boolean;
-  busY?: number;
-  branchX?: number;
-  escapeX?: number;
-  feedback?: boolean;
-  feedbackLaneY?: number;
   isPrimaryNetEdge?: boolean;
   runtimeStatus?: RuntimeExecutionStatus;
   onNetSelect?: (edgeId: string) => void;
-  onRoutingEditStart?: () => void;
-  onRoutingChange?: (edgeId: string, routing: Partial<WorkflowEdgeRouting>, scope: 'edge' | 'net') => void;
 } & Record<string, unknown>;
 type CanvasEdge = Edge<CanvasEdgeData>;
 type GraphSnapshot = { nodes: CanvasNode[]; edges: CanvasEdge[] };
@@ -64,6 +59,8 @@ type PreviewPoint = { x: number; y: number };
 const nodeTypes = { blockNode: WorkflowNodeCard };
 const edgeTypes = { simulink: SimulinkEdge };
 const STORAGE_KEY = 'decisioncanvas.workflow.draft';
+const AUTOSAVE_KEY = 'decisioncanvas.workflow.autosave';
+const AUTOSAVE_DEBOUNCE_MS = 600;
 const MAX_UNDO_STEPS = 10;
 const GRID_SIZE = 20;
 const DEFAULT_SIZE = { width: 290, height: 130 };
@@ -114,68 +111,23 @@ function signalNetId(edge: Pick<CanvasEdge, 'source' | 'sourceHandle'>): string 
   return `${edge.source}::${edge.sourceHandle ?? 'default'}`;
 }
 
-function nodeBounds(node: CanvasNode | undefined) {
-  if (!node) return { left: 0, right: 0, top: 0, bottom: 0 };
-  const size = node.data.workflowNode.size ?? DEFAULT_SIZE;
-  return {
-    left: node.position.x,
-    right: node.position.x + size.width,
-    top: node.position.y,
-    bottom: node.position.y + size.height,
-  };
-}
-
-function withRoutingMetadata(edges: CanvasEdge[], nodes: CanvasNode[], activeNetId: string | null): CanvasEdge[] {
-  const nodeMap = new Map(nodes.map((node) => [node.id, node]));
+function withNetMetadata(edges: CanvasEdge[], activeNetId: string | null): CanvasEdge[] {
   const groups = new Map<string, CanvasEdge[]>();
   edges.forEach((edge) => {
     const key = signalNetId(edge);
     groups.set(key, [...(groups.get(key) ?? []), edge]);
   });
-  let feedbackIndex = 0;
   const metadata = new Map<string, Partial<CanvasEdgeData>>();
-  const validCoordinate = (value: number | undefined) =>
-    typeof value === 'number' && Number.isFinite(value) ? value : undefined;
-
   groups.forEach((netEdges, key) => {
-    const source = nodeBounds(nodeMap.get(netEdges[0].source));
-    const targets = netEdges.map((edge) => nodeBounds(nodeMap.get(edge.target)));
-    const fanout = netEdges.length > 1;
-    const nearestTargetX = Math.min(...targets.map((target) => target.left));
-    const forward = targets.every((target) => target.left > source.right + 20);
-    const autoTrunkX = forward
-      ? Math.min(nearestTargetX - 32, Math.max(source.right + 54, source.right + (nearestTargetX - source.right) * 0.44))
-      : source.right + 42;
-    const sharedManualX = netEdges
-      .map((edge) => validCoordinate(edge.data?.workflowEdge?.routing?.escape_x))
-      .find((value): value is number => typeof value === 'number');
-
     netEdges.forEach((edge, index) => {
-      const target = nodeBounds(nodeMap.get(edge.target));
-      const feedback = target.left <= source.right + 20;
-      const routing = edge.data?.workflowEdge?.routing ?? null;
-      const defaultBranchX = Math.max(source.right + 42, source.right + (target.left - source.right) * 0.5);
-      const localLoopBaseY = Math.max(source.bottom, target.bottom) + 72;
-      const escapeX = feedback
-        ? (validCoordinate(routing?.escape_x) ?? source.right + 34)
-        : (sharedManualX ?? autoTrunkX);
-      const branchX = validCoordinate(routing?.branch_x) ?? defaultBranchX;
-      const feedbackLaneY = feedback
-        ? (validCoordinate(routing?.feedback_lane_y) ?? localLoopBaseY + feedbackIndex++ * 28)
-        : undefined;
       metadata.set(edge.id, {
         branchCount: netEdges.length,
         netId: key,
         netHighlighted: activeNetId === key,
         isPrimaryNetEdge: index === 0,
-        branchX,
-        escapeX,
-        feedback,
-        feedbackLaneY,
       });
     });
   });
-
   return edges.map((edge) => ({
     ...edge,
     type: 'simulink',
@@ -290,6 +242,8 @@ export default function WorkflowCanvas() {
   const [notice, setNotice] = useState<string>('Loading template...');
   const [activeNetId, setActiveNetId] = useState<string | null>(null);
   const [runtimeMode, setRuntimeMode] = useState<RuntimeMode>('idle');
+  const [simulateMonitoring, setSimulateMonitoring] = useState(false);
+  const [liveAgents, setLiveAgents] = useState(false);
   const [runtimeEvents, setRuntimeEvents] = useState<RuntimeLogEvent[]>([]);
   const [nodeRuntime, setNodeRuntime] = useState<Record<string, RuntimeExecutionStatus>>({});
   const [edgeRuntime, setEdgeRuntime] = useState<Record<string, RuntimeExecutionStatus>>({});
@@ -300,6 +254,9 @@ export default function WorkflowCanvas() {
   const [blockOutputs, setBlockOutputs] = useState<Record<string, BlockRuntimeOutput>>({});
   const [pendingWire, setPendingWire] = useState<PendingWire | null>(null);
   const [previewPoint, setPreviewPoint] = useState<PreviewPoint | null>(null);
+  const [edgePreviews, setEdgePreviews] = useState<Record<string, EdgePreview>>({});
+  const [inspectedEdgeId, setInspectedEdgeId] = useState<string | null>(null);
+  const inspectorDrag = useDraggablePanel();
   const allBlocks = useAllBlocks();
 
   const recordBlockOutput = useCallback((nodeId: string, status: RuntimeExecutionStatus, summary: string, payload: unknown) => {
@@ -318,6 +275,7 @@ export default function WorkflowCanvas() {
   const runtimeTokenRef = useRef(0);
   const suppressNextPaneClickRef = useRef(false);
   const loadFileRef = useRef<HTMLInputElement | null>(null);
+  const runAbortRef = useRef<AbortController | null>(null);
 
   useEffect(() => { nodesRef.current = nodes; }, [nodes]);
   useEffect(() => { edgesRef.current = edges; }, [edges]);
@@ -362,41 +320,6 @@ export default function WorkflowCanvas() {
     replaceGraph(nextNodes, edgesRef.current);
   }, [replaceGraph]);
 
-  const beginRoutingEdit = useCallback(() => {
-    historyRef.current.push({ nodes: cloneValue(nodesRef.current), edges: cloneValue(edgesRef.current) });
-    if (historyRef.current.length > MAX_UNDO_STEPS) historyRef.current.shift();
-  }, []);
-
-  const updateEdgeRouting = useCallback((edgeId: string, routingPatch: Partial<WorkflowEdgeRouting>, scope: 'edge' | 'net') => {
-    setEdges((current) => {
-      const anchorEdge = current.find((edge) => edge.id === edgeId);
-      if (!anchorEdge) return current;
-      const anchorNet = signalNetId(anchorEdge);
-      const next = current.map((edge) => {
-        const selectedForUpdate = scope === 'net' ? signalNetId(edge) === anchorNet : edge.id === edgeId;
-        if (!selectedForUpdate) return edge;
-        const source = parseHandle(edge.sourceHandle);
-        const target = parseHandle(edge.targetHandle);
-        const edgeType = edge.data?.edgeType ?? ((source?.dataType === 'Control' && target?.dataType === 'Control') ? 'control' : 'data');
-        const previousWorkflowEdge: WorkflowEdge = edge.data?.workflowEdge ?? {
-          id: edge.id,
-          source: edge.source,
-          source_port: source?.portId ?? 'out',
-          target: edge.target,
-          target_port: target?.portId ?? 'in',
-          edge_type: edgeType,
-          label: edgeType === 'control' ? 'control' : null,
-          condition: null,
-          routing: null,
-        };
-        const nextRouting: WorkflowEdgeRouting = { ...(previousWorkflowEdge.routing ?? {}), ...routingPatch, mode: 'manual' };
-        return { ...edge, data: { ...(edge.data ?? { edgeType }), edgeType, workflowEdge: { ...previousWorkflowEdge, routing: nextRouting } } };
-      });
-      edgesRef.current = next;
-      return next;
-    });
-  }, []);
-
   const selectSignalNet = useCallback((edgeId: string) => {
     const edge = edgesRef.current.find((candidate) => candidate.id === edgeId);
     if (!edge) return;
@@ -404,10 +327,10 @@ export default function WorkflowCanvas() {
     setActiveNetId(netId);
     setSelectedId(null);
     const count = edgesRef.current.filter((candidate) => signalNetId(candidate) === netId).length;
-    setNotice(`Signal net selected: ${count} branch wire(s). Drag the wire segment itself to route it; Delete removes only the selected branch.`);
+    setNotice(`Signal net selected: ${count} branch wire(s). Delete removes only the selected branch.`);
   }, []);
 
-  const displayEdges = useMemo(() => withRoutingMetadata(edges, nodes, activeNetId).map((edge) => {
+  const displayEdges = useMemo(() => withNetMetadata(edges, activeNetId).map((edge) => {
     const status = edgeRuntime[edge.id] ?? 'idle';
     const edgeType = edge.data?.edgeType ?? 'data';
     return {
@@ -417,11 +340,9 @@ export default function WorkflowCanvas() {
         ...(edge.data ?? { edgeType }),
         runtimeStatus: status,
         onNetSelect: selectSignalNet,
-        onRoutingEditStart: beginRoutingEdit,
-        onRoutingChange: updateEdgeRouting,
       },
     };
-  }), [edges, nodes, activeNetId, edgeRuntime, beginRoutingEdit, updateEdgeRouting, selectSignalNet]);
+  }), [edges, activeNetId, edgeRuntime, selectSignalNet]);
   const highlightedNodeIds = useMemo(() => {
     const ids = new Set<string>();
     if (!activeNetId) return ids;
@@ -430,6 +351,24 @@ export default function WorkflowCanvas() {
   }, [activeNetId, edges]);
   const selectedNode = useMemo(() => nodes.find((node) => node.id === selectedId)?.data.workflowNode ?? null, [nodes, selectedId]);
   const selectedOutput = selectedId ? blockOutputs[selectedId] ?? null : null;
+
+  const inspectedEdgeMeta = useMemo(() => {
+    if (!inspectedEdgeId) return null;
+    const edge = edges.find((candidate) => candidate.id === inspectedEdgeId);
+    if (!edge) return null;
+    const wfEdge = edge.data?.workflowEdge;
+    const sourceNode = nodes.find((node) => node.id === edge.source)?.data.workflowNode;
+    const targetNode = nodes.find((node) => node.id === edge.target)?.data.workflowNode;
+    return {
+      edgeId: edge.id,
+      edgeType: (edge.data?.edgeType ?? 'data') as 'data' | 'control',
+      sourceLabel: sourceNode?.label ?? edge.source,
+      targetLabel: targetNode?.label ?? edge.target,
+      sourcePort: wfEdge?.source_port ?? '',
+      targetPort: wfEdge?.target_port ?? '',
+      controlFired: (edgeRuntime[edge.id] ?? 'idle') !== 'idle',
+    };
+  }, [inspectedEdgeId, edges, nodes, edgeRuntime]);
 
   const loadTemplate = useCallback(async (templateId?: string) => {
     setError(null);
@@ -453,7 +392,50 @@ export default function WorkflowCanvas() {
     }
   }, [replaceGraph]);
 
-  useEffect(() => { loadTemplate(); }, [loadTemplate]);
+  const restoreAutosave = useCallback(async (): Promise<boolean> => {
+    const raw = localStorage.getItem(AUTOSAVE_KEY);
+    if (!raw) return false;
+    try {
+      const draft = JSON.parse(raw) as WorkflowDefinition;
+      const providerList = await fetchProviders();
+      setProviders(providerList);
+      setWorkflow(draft);
+      replaceGraph(toCanvasNodes(draft), toCanvasEdges(draft), false);
+      historyRef.current = [];
+      setSelectedId(null);
+      setInspectorOpen(false);
+      setActiveNetId(null);
+      setValidation(null);
+      setBlockOutputs({});
+      setPendingWire(null);
+      setPreviewPoint(null);
+      setNotice('Restored your last canvas. Use “Reload Template” to start from the package template.');
+      return true;
+    } catch {
+      localStorage.removeItem(AUTOSAVE_KEY);
+      return false;
+    }
+  }, [replaceGraph]);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const restored = await restoreAutosave();
+      if (!cancelled && !restored) await loadTemplate();
+    })();
+    return () => { cancelled = true; };
+  }, [restoreAutosave, loadTemplate]);
+
+  const autosaveTimerRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (!workflow) return;
+    if (autosaveTimerRef.current !== null) window.clearTimeout(autosaveTimerRef.current);
+    autosaveTimerRef.current = window.setTimeout(() => {
+      const draft = fromCanvasState(workflow, nodesRef.current, edgesRef.current);
+      try { localStorage.setItem(AUTOSAVE_KEY, JSON.stringify(draft)); } catch { /* quota / private mode — ignore */ }
+    }, AUTOSAVE_DEBOUNCE_MS);
+    return () => { if (autosaveTimerRef.current !== null) window.clearTimeout(autosaveTimerRef.current); };
+  }, [workflow, nodes, edges]);
 
   const onNodesChange = useCallback((changes: NodeChange<CanvasNode>[]) => {
     setNodes((current) => {
@@ -689,18 +671,94 @@ export default function WorkflowCanvas() {
 
   const pauseRuntime = useCallback(() => {
     runtimeTokenRef.current += 1;
+    runAbortRef.current?.abort();
     setRuntimeMode('paused');
     setNodeRuntime((current) => Object.fromEntries(Object.entries(current).map(([id, state]) => [id, state === 'running' || state === 'live' ? 'paused' : state])));
     setEdgeRuntime((current) => Object.fromEntries(Object.entries(current).map(([id, state]) => [id, state === 'running' || state === 'live' ? 'paused' : state])));
-    appendRuntime('warning', 'CONTROL', 'Runtime paused.');
+    appendRuntime('warning', 'CONTROL', 'Runtime paused (stream halted). Press Start to re-run.');
   }, [appendRuntime]);
 
   const stopRuntime = useCallback(() => {
     runtimeTokenRef.current += 1;
+    runAbortRef.current?.abort();
     clearRuntimeVisuals();
     setRuntimeMode('stopped');
     appendRuntime('system', 'CONTROL', 'Runtime stopped. Visual execution state cleared.');
   }, [appendRuntime, clearRuntimeVisuals]);
+
+  const handleRuntimeEvent = useCallback((event: RuntimeStreamEvent) => {
+    switch (event.kind) {
+      case 'node_running':
+        if (event.node_id) {
+          setNodeState([event.node_id], 'running');
+          // Mark this block's outgoing data wires as "computing" so a click shows a loader.
+          const loadingEdges = edgesRef.current.filter((e) => e.source === event.node_id && (e.data?.edgeType ?? 'data') === 'data').map((e) => e.id);
+          if (loadingEdges.length) {
+            setEdgePreviews((prev) => {
+              const next = { ...prev };
+              loadingEdges.forEach((id) => { if (next[id]?.status !== 'ready') next[id] = { status: 'loading' }; });
+              return next;
+            });
+          }
+        }
+        break;
+      case 'node_completed':
+        if (event.node_id) { setNodeState([event.node_id], 'completed'); recordBlockOutput(event.node_id, 'completed', event.message, event.payload ?? null); }
+        break;
+      case 'node_blocked':
+        if (event.node_id) { setNodeState([event.node_id], 'blocked'); recordBlockOutput(event.node_id, 'blocked', event.message, event.payload ?? null); }
+        break;
+      case 'node_waiting':
+        if (event.node_id) setNodeState([event.node_id], 'waiting');
+        break;
+      case 'edge_active':
+        if (event.edge_id) {
+          setEdgeState([event.edge_id], 'completed');
+          if (event.edge_type === 'data' && event.payload) {
+            const payload = event.payload as { data_type?: string; value?: unknown };
+            setEdgePreviews((prev) => ({ ...prev, [event.edge_id as string]: { status: 'ready', dataType: payload.data_type, value: payload.value, label: event.message } }));
+          }
+        }
+        break;
+      case 'run_completed':
+        setRuntimeMode('completed');
+        break;
+      case 'run_failed':
+        setRuntimeMode('blocked');
+        break;
+      default:
+        break;
+    }
+    // Visual-only transitions are not echoed to the console; everything else is logged.
+    if (event.message && event.kind !== 'node_running' && event.kind !== 'edge_active') {
+      appendRuntime(event.level, event.source, event.message, event.payload ?? null);
+    }
+  }, [appendRuntime, recordBlockOutput, setEdgeState, setNodeState]);
+
+  const startRuntime = useCallback(async () => {
+    const draft = currentWorkflow();
+    if (!draft) { setError('Load or build a workflow before running.'); return; }
+    runAbortRef.current?.abort();
+    const controller = new AbortController();
+    runAbortRef.current = controller;
+    runtimeTokenRef.current += 1;
+    clearRuntimeVisuals();
+    setRuntimeEvents([]);
+    setBlockOutputs({});
+    setEdgePreviews({});
+    setError(null);
+    setRuntimeMode('running');
+    setInspectorOpen(false);
+    setNotice('Runtime started. Streaming execution events…');
+    try {
+      await runWorkflow({ workflow: draft, auto_approve_paper: true, simulate_candles: simulateMonitoring ? 4 : 0, live_market_seconds: 10, agent_mode: liveAgents ? 'api' : 'mock' }, handleRuntimeEvent, controller.signal);
+    } catch (e) {
+      if (controller.signal.aborted) return;
+      setRuntimeMode('blocked');
+      appendRuntime('error', 'ERROR', e instanceof Error ? e.message : String(e));
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  }, [appendRuntime, clearRuntimeVisuals, handleRuntimeEvent, simulateMonitoring, liveAgents, workflow]);
 
 
   async function runValidation() {
@@ -819,8 +877,17 @@ export default function WorkflowCanvas() {
               <button className="btn" onClick={persistWorkflow}>Save Project</button>
             </div>
             <div className="controls workflowRunActions">
-              <button className="btn" onClick={pauseRuntime} disabled={runtimeMode === 'idle' || runtimeMode === 'paused'}>Pause</button>
+              <button className="btn primary" onClick={startRuntime} disabled={runtimeMode === 'running'}>▶ Start</button>
+              <button className="btn" onClick={pauseRuntime} disabled={runtimeMode !== 'running'}>Pause</button>
               <button className="btn danger" onClick={stopRuntime}>Stop</button>
+              <label className="simToggle" title="After a paper fill, simulate closed-candle events to drive the in-position monitor → postmortem → history loop. Off keeps the token guard (no agent calls on market refresh).">
+                <input type="checkbox" checked={simulateMonitoring} onChange={(e) => setSimulateMonitoring(e.target.checked)} disabled={runtimeMode === 'running'} />
+                Simulate monitoring
+              </label>
+              <label className="simToggle" title="Live agents: agent blocks make real, billed LLM calls via each block's configured provider credential. Off uses deterministic mock decisions. Blocks without a credential fall back to mock (logged).">
+                <input type="checkbox" checked={liveAgents} onChange={(e) => setLiveAgents(e.target.checked)} disabled={runtimeMode === 'running'} />
+                Live agents (API)
+              </label>
             </div>
           </div>
         </div>
@@ -841,7 +908,7 @@ export default function WorkflowCanvas() {
             nodes={displayNodes} edges={displayEdges} nodeTypes={nodeTypes} edgeTypes={edgeTypes} defaultEdgeOptions={{ type: 'simulink' }}
             onInit={(instance) => { flowInstanceRef.current = instance; }} onNodesChange={onNodesChange} onEdgesChange={onEdgesChange} onConnect={onConnect} onDrop={onDrop} onDragOver={onDragOver}
             onNodeClick={(_, node) => { setActiveNetId(null); setSelectedId(node.id); setInspectorTab('configuration'); setInspectorOpen(true); }}
-            onEdgeClick={(_, edge) => selectSignalNet(edge.id)}
+            onEdgeClick={(_, edge) => { selectSignalNet(edge.id); setInspectedEdgeId(edge.id); }}
             onPaneClick={() => {
               if (suppressNextPaneClickRef.current) return;
               setActiveNetId(null);
@@ -867,8 +934,8 @@ export default function WorkflowCanvas() {
       </section>
     </div>
     {inspectorOpen && (
-      <aside className="inspectorModal inspectorFloating" role="dialog" aria-modal="false" aria-label="Workflow inspector">
-        <header className="inspectorModalHeader">
+      <aside ref={inspectorDrag.panelRef} style={inspectorDrag.style} className="inspectorModal inspectorFloating" role="dialog" aria-modal="false" aria-label="Workflow inspector">
+        <header className="inspectorModalHeader" {...inspectorDrag.handleProps}>
           <div>
             <span className="inspectorModalKicker">FLOATING INSPECTOR · CANVAS REMAINS ACTIVE</span>
             <strong>{inspectorTab === 'configuration' ? (selectedNode?.label ?? 'Block Configuration') : inspectorTab === 'output' ? `${selectedNode?.label ?? 'Block'} · Output` : 'Compiler / Safety Validation'}</strong>
@@ -892,6 +959,13 @@ export default function WorkflowCanvas() {
           {inspectorTab === 'validation' && <WorkflowValidationPanel validation={validation} error={error} />}
         </div>
       </aside>
+    )}
+    {inspectedEdgeMeta && (
+      <EdgeDataPanel
+        meta={inspectedEdgeMeta}
+        preview={edgePreviews[inspectedEdgeMeta.edgeId]}
+        onClose={() => setInspectedEdgeId(null)}
+      />
     )}
     </>
   );

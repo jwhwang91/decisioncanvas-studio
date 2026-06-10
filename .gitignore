@@ -61,3 +61,6 @@ Thumbs.db
 *.swp
 .vscode/
 .idea/
+
+# Local session/working notes (not authoritative architecture docs)
+docs/session-notes/

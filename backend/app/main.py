@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse
 
 from app.config import get_settings
 from app.providers.registry import provider_catalog
@@ -29,6 +30,7 @@ from app.packages.registry import get_package, get_package_blocks, install_packa
 from app.storage import init_db, upsert_workflow_project
 from app.workflow_engine.compiler import validate_workflow
 from app.workflow_engine.models import WorkflowDefinition, WorkflowSaveResponse, WorkflowValidationResponse
+from app.workflow_engine.runtime import WorkflowRunRequest, run_workflow
 from app.workflow_engine.templates import list_templates, load_template, save_user_workflow
 
 settings = get_settings()
@@ -216,6 +218,24 @@ def workflow_template(template_id: str) -> WorkflowDefinition:
 @app.post("/api/workflows/validate", response_model=WorkflowValidationResponse)
 def validate_canvas_workflow(workflow: WorkflowDefinition) -> WorkflowValidationResponse:
     return validate_workflow(workflow)
+
+
+@app.post("/api/workflows/run")
+async def run_canvas_workflow(request: WorkflowRunRequest) -> StreamingResponse:
+    """Execute a workflow graph and stream runtime events as newline-delimited JSON.
+
+    Each line is a RuntimeEvent. Agent calls run in mock mode while agent_mode=mock;
+    live order submission stays blocked unless the full server-side gate chain is met.
+    """
+    async def event_stream():
+        async for event in run_workflow(request):
+            yield event.model_dump_json() + "\n"
+
+    return StreamingResponse(
+        event_stream(),
+        media_type="application/x-ndjson",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
 
 
 @app.post("/api/workflows/save", response_model=WorkflowSaveResponse)

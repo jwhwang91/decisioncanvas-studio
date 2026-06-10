@@ -35,6 +35,83 @@ export function saveWorkflow(workflow: WorkflowDefinition): Promise<{ workflow_i
   });
 }
 
+export type RuntimeStreamEventKind =
+  | 'run_started'
+  | 'node_running'
+  | 'node_completed'
+  | 'node_skipped'
+  | 'node_blocked'
+  | 'node_waiting'
+  | 'edge_active'
+  | 'agent_usage'
+  | 'log'
+  | 'run_completed'
+  | 'run_failed';
+
+export type RuntimeStreamEvent = {
+  id: string;
+  ts: string;
+  kind: RuntimeStreamEventKind;
+  node_id?: string | null;
+  edge_id?: string | null;
+  edge_type?: 'data' | 'control' | null;
+  status?: string | null;
+  level: 'system' | 'info' | 'success' | 'warning' | 'error';
+  source: string;
+  message: string;
+  payload?: Record<string, unknown> | null;
+};
+
+export type WorkflowRunPayload = {
+  workflow: WorkflowDefinition;
+  runtime_inputs?: Record<string, unknown>;
+  human_decisions?: Record<string, string>;
+  auto_approve_paper?: boolean;
+  step_delay_ms?: number;
+  /** Opt-in: simulate N closed-candle events to drive the in-position monitor → postmortem → history loop. 0 keeps the token guard. */
+  simulate_candles?: number;
+  /** Opt-in: after the decision pass, keep streaming live market data every N seconds until Stop. 0 = one-shot. Pure data refresh, no LLM. */
+  live_market_seconds?: number;
+  /** Per-run override of agent execution: 'api' = real (billed) LLM calls, 'mock' = deterministic mocks. Omit to use server default. */
+  agent_mode?: 'mock' | 'api';
+};
+
+/** Execute a workflow and stream RuntimeEvents (newline-delimited JSON) to onEvent. */
+export async function runWorkflow(
+  payload: WorkflowRunPayload,
+  onEvent: (event: RuntimeStreamEvent) => void,
+  signal?: AbortSignal,
+): Promise<void> {
+  const res = await fetch(`${API_BASE}/api/workflows/run`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+    signal,
+  });
+  if (!res.ok || !res.body) {
+    const body = await res.text().catch(() => '');
+    throw new Error(`${res.status} ${res.statusText}: ${body}`);
+  }
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  const emit = (line: string) => {
+    const trimmed = line.trim();
+    if (trimmed) onEvent(JSON.parse(trimmed) as RuntimeStreamEvent);
+  };
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    let newline: number;
+    while ((newline = buffer.indexOf('\n')) >= 0) {
+      emit(buffer.slice(0, newline));
+      buffer = buffer.slice(newline + 1);
+    }
+  }
+  emit(buffer);
+}
+
 export function fetchProviders(): Promise<ProviderInfo[]> {
   return request<ProviderInfo[]>('/api/providers');
 }

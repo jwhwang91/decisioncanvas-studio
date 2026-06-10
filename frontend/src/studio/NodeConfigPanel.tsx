@@ -145,10 +145,11 @@ export default function NodeConfigPanel({ node, providers, onUpdate, onDelete }:
   const [secretValues, setSecretValues] = useState<Record<string, string>>({ api_key: '' });
   const [scriptResult, setScriptResult] = useState<ScriptExecutionResult | null>(null);
   const [artifactFiles, setArtifactFiles] = useState<ArtifactFileInfo[]>([]);
+  const [modelCustomMode, setModelCustomMode] = useState(false);
 
   useEffect(() => { fetchCredentials().then(setCredentials).catch(() => undefined); }, []);
   useEffect(() => {
-    setActionError(null); setScriptResult(null);
+    setActionError(null); setScriptResult(null); setModelCustomMode(false);
     if (node?.type === 'knowledge_base') {
       fetchKnowledgeFiles(String(node.config.collection_id ?? 'shared_knowledge')).then(setKnowledgeFiles).catch((error) => setActionError(String(error)));
     }
@@ -170,6 +171,13 @@ export default function NodeConfigPanel({ node, providers, onUpdate, onDelete }:
   const credentialStatus = (alias: string) => credentials.find((item) => item.alias === alias)?.configured ? 'Configured ✓' : 'Not configured';
   const resolvedProvider = credentialProvider === 'custom' ? customProvider.trim().toLowerCase() || 'custom' : credentialProvider;
   const fieldNames = Object.keys(secretValues);
+
+  // Agent Block model selector: list models for the currently selected provider, with a
+  // Custom… escape hatch for anything not in the curated list (e.g. local Ollama models).
+  const agentProvider = String(activeNode.config.provider ?? 'openai');
+  const agentModels = providers.find((item) => item.id === agentProvider)?.models ?? [];
+  const agentModel = String(activeNode.config.model ?? '');
+  const isCustomModel = modelCustomMode || (agentModel !== '' && !agentModels.includes(agentModel));
 
   function openNewCredential() { setCredentialEditorOpen(true); setCredentialAlias(''); setCredentialProvider('openai'); setCustomProvider(''); setSecretValues({ api_key: '' }); }
   function applyProvider(value: string) { setCredentialProvider(value); setSecretValues(Object.fromEntries((builtInFields[value] ?? ['api_key']).map((field) => [field, '']))); }
@@ -302,9 +310,15 @@ export default function NodeConfigPanel({ node, providers, onUpdate, onDelete }:
 
     {activeNode.type === 'agent' && <>
       <label className="fieldLabel">Role</label><select className="field" value={String(activeNode.config.role ?? '')} onChange={(event) => updateConfig('role', event.target.value)}>{roles.map((role) => <option key={role}>{role}</option>)}</select>
-      <label className="fieldLabel">Provider</label><select className="field" value={String(activeNode.config.provider ?? 'openai')} onChange={(event) => updateConfig('provider', event.target.value)}>{providers.map((provider) => <option key={provider.id} value={provider.id}>{provider.label}</option>)}</select>
+      <label className="fieldLabel">Provider</label><select className="field" value={agentProvider} onChange={(event) => { setModelCustomMode(false); updateConfig('provider', event.target.value); }}>{providers.map((provider) => <option key={provider.id} value={provider.id}>{provider.label}</option>)}</select>
       <label className="fieldLabel">Credential Reference</label><select className="field" value={String(activeNode.config.credential_ref ?? '')} onChange={(event) => updateConfig('credential_ref', event.target.value)}><option value="">Select credential...</option>{credentialAliases.map((alias) => <option key={alias} value={alias}>{alias} · {credentialStatus(alias)}</option>)}</select>
-      <label className="fieldLabel">Model</label><input className="field" value={String(activeNode.config.model ?? '')} onChange={(event) => updateConfig('model', event.target.value)} />
+      <label className="fieldLabel">Model</label>
+      <select className="field" value={isCustomModel ? '__custom__' : agentModel} onChange={(event) => { if (event.target.value === '__custom__') { setModelCustomMode(true); } else { setModelCustomMode(false); updateConfig('model', event.target.value); } }}>
+        <option value="">Provider default</option>
+        {agentModels.map((model) => <option key={model} value={model}>{model}</option>)}
+        <option value="__custom__">Custom…</option>
+      </select>
+      {isCustomModel && <input className="field" value={agentModel} placeholder="Enter model id (e.g. gpt-4o, llama3.1)" onChange={(event) => updateConfig('model', event.target.value)} />}
       <label className="fieldLabel">Prompt Resource</label><input className="field" value={String(activeNode.config.prompt ?? '')} onChange={(event) => updateConfig('prompt', event.target.value)} />
       <label className="fieldLabel">Output Schema</label><input className="field" value={String(activeNode.config.schema ?? '')} onChange={(event) => updateConfig('schema', event.target.value)} />
       <p className="muted">Connect Knowledge Base and RuntimeMemory ports to make context provenance explicit.</p>

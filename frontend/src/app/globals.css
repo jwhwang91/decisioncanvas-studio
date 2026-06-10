@@ -473,6 +473,17 @@ button, textarea, input { font-family: inherit; }
   gap: 8px;
 }
 .workflowEditActions, .workflowRunActions { justify-content: flex-end; }
+.simToggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.72rem;
+  color: #9a9ac0;
+  cursor: pointer;
+  user-select: none;
+  white-space: nowrap;
+}
+.simToggle input { cursor: pointer; accent-color: #71a7ff; }
 .btn.run {
   background: #e4eefc;
   border-color: #ffffff;
@@ -515,6 +526,15 @@ button, textarea, input { font-family: inherit; }
 .simulinkJunction.running { filter: drop-shadow(0 0 7px #fff); }
 @keyframes runtimeWirePulse {
   from { stroke-dashoffset: 40; }
+  to { stroke-dashoffset: 0; }
+}
+/* Data wires that have carried a payload keep an animated flow so the dataflow is visible. */
+.react-flow__edge path.simulinkWire.data.wire-completed {
+  stroke-dasharray: 7 6;
+  animation: dataWireFlow .6s linear infinite;
+}
+@keyframes dataWireFlow {
+  from { stroke-dashoffset: 26; }
   to { stroke-dashoffset: 0; }
 }
 .runtimeConsole {

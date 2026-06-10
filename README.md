@@ -1,118 +1,131 @@
-# DecisionCanvas Studio
+<div align="center">
 
-**Visual Multi-Agent Workflow Orchestration for Domain-Specific Decision Governance**
+# 🧩 DecisionCanvas Studio
 
-DecisionCanvas Studio is a visual workflow environment for designing, inspecting, and extending multi-agent decision pipelines. It combines a block-based canvas, typed connections, configurable AI roles, deterministic validation gates, human approval checkpoints, runtime observability, and a package-oriented extension model.
+### Visual Multi-Agent Workflow Orchestration for Auditable, Domain-Specific Decision Governance
 
-> AI agents should not operate as isolated black boxes. Their inputs, authority, constraints, outputs, costs, and execution paths should be visible, configurable, and auditable.
+[![Python](https://img.shields.io/badge/Python-3.11+-3776AB?logo=python&logoColor=white)](https://www.python.org/)
+[![FastAPI](https://img.shields.io/badge/FastAPI-0.110+-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
+[![Pydantic](https://img.shields.io/badge/Pydantic-v2-E92063?logo=pydantic&logoColor=white)](https://docs.pydantic.dev/)
+[![Next.js](https://img.shields.io/badge/Next.js-React-000000?logo=nextdotjs&logoColor=white)](https://nextjs.org/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+[![React Flow](https://img.shields.io/badge/Canvas-XYFlow%2FReact%20Flow-FF0072)](https://reactflow.dev/)
+[![Status](https://img.shields.io/badge/status-active%20prototype-orange)]()
+[![License](https://img.shields.io/badge/license-TBD-lightgrey)]()
 
----
+*Design, inspect, and govern multi-agent AI pipelines as typed visual graphs — with explicit authority, deterministic safety gates, human-in-the-loop checkpoints, and full runtime observability.*
 
-## Why DecisionCanvas Studio?
-
-Many AI applications begin as a chain of prompts and API calls. As workflows grow, important system questions become difficult to answer:
-
-- Which agent generated a proposal, and which agent approved it?
-- Which files, user inputs, or knowledge sources were used?
-- What deterministic validation rules were applied?
-- Which model/provider was invoked, and what did it cost?
-- Which runtime route was selected, blocked, or manually approved?
-- How can the same orchestration engine support completely different workflows?
-
-DecisionCanvas Studio explores a structured approach: represent multi-agent workflows as visual graphs of typed blocks while keeping execution authority, validation, auditability, and extension boundaries explicit.
+</div>
 
 ---
 
-## Product Concept
+## 🎬 Demo
 
-Users compose workflows by dragging blocks onto a canvas and connecting typed ports.
+<!--
+  Drop your demo GIF at: docs/assets/demo.gif
+  Recommended: 1280px wide, < 15 MB, showing canvas wiring → run → runtime console.
+-->
+
+![DecisionCanvas Studio demo](docs/assets/demo.gif)
+
+> _Replace the placeholder above with the recorded demo. A short loop of building a workflow, validating it, and running it through the inspector + runtime console works best._
+
+---
+
+## 📑 Table of Contents
+
+- [Overview](#-overview)
+- [The Problem](#-the-problem)
+- [How It Works](#-how-it-works)
+- [Core Design Principles](#-core-design-principles)
+- [The Canvas](#-the-canvas)
+- [Block Catalog](#-block-catalog)
+- [Package Architecture](#-package-architecture)
+- [Tech Stack](#-tech-stack)
+- [Repository Structure](#-repository-structure)
+- [Getting Started](#-getting-started)
+- [Configuration & Safety](#-configuration--safety)
+- [Project Status & Roadmap](#-project-status--roadmap)
+- [License](#-license)
+
+---
+
+## 🔭 Overview
+
+**DecisionCanvas Studio** is a visual environment for building multi-agent decision pipelines that you can actually *see, configure, and trust*. Instead of burying orchestration logic inside a tangle of prompts and API calls, every workflow is a graph of **typed blocks** on a canvas: data sources, parsers, AI agents, validators, safety gates, human-approval checkpoints, controlled actions, and audit logs.
+
+<!-- Drop your project overview image at: docs/assets/overview.png -->
+![DecisionCanvas Studio overview](docs/assets/overview.png)
+
+
+The platform is **package-extensible** — the core engine (canvas, runtime, provider registry, validation, audit) is domain-agnostic, while domain logic lives in self-contained packages. **Trading ICT** is the first reference package; a document-oriented **Resume Optimizer** package is planned next.
+
+> AI agents should not operate as isolated black boxes. Their inputs, authority, constraints, outputs, costs, and execution paths should be **visible, configurable, and auditable**.
+
+---
+
+## ❓ The Problem
+
+Most AI applications start as a chain of prompts and API calls. As they grow, the questions that matter become impossible to answer at a glance:
+
+| Question | Without DecisionCanvas | With DecisionCanvas |
+|---|---|---|
+| Which agent generated a proposal, and which approved it? | Buried in code | Visible on the canvas |
+| What inputs and knowledge sources were used? | Implicit | Typed, connected edges |
+| What deterministic rules were enforced? | Mixed into prompts | Dedicated safety-gate blocks |
+| Which provider/model ran, and what did it cost? | Untracked | Per-call token/cost monitor |
+| Which route was taken, blocked, or human-approved? | Opaque | Control edges + runtime trace |
+| Can one engine serve completely different domains? | No | Yes — via packages |
+
+DecisionCanvas makes execution **authority**, **validation**, **auditability**, and **extension boundaries** explicit and first-class.
+
+---
+
+## ⚙️ How It Works
+
+Workflows are composed by dragging blocks onto a canvas and wiring **typed ports**:
 
 ```text
-Human Input / Data Source
-        ↓
-Parser or Transform
-        ↓
-Proposal Agent
-        ↓
-Validation / Safety Gate
-        ↓
-Optional Revision or Human Review
-        ↓
-Controlled Action / Export
-        ↓
-Audit Log / Outcome Memory
+ Human Input / Data Source
+          │
+          ▼
+   Parser / Transform
+          │
+          ▼
+     Proposal Agent ───────► Token / Cost Monitor
+          │
+          ▼
+ Validation / Safety Gate
+          │
+   ┌──────┴───────┐
+   ▼              ▼
+Revision      Human Review
+   │              │
+   └──────┬───────┘
+          ▼
+ Controlled Action / Export
+          │
+          ▼
+   Audit Log / Outcome Memory
 ```
 
-The system separates reusable orchestration infrastructure from package-specific workflow assets:
+A block executes **only when all of these hold simultaneously**:
 
-```text
-DecisionCanvas Studio Core
-  Canvas Editor · Runtime Viewer · Provider Registry · Credential References
-  Validation Framework · Audit Storage · Token/Cost Monitoring · Package Registry
+- ✅ all required **data inputs** are present,
+- ✅ required **control conditions** are satisfied, and
+- ✅ **policy constraints** permit it.
 
-Workflow Packages
-  Blocks · Templates · Prompts · Schemas · Policies · Knowledge · UI Extensions
-```
+This is deliberately *not* "connected = runs" semantics. Data flow and execution authority are separate concerns.
 
 ---
 
-## Current Prototype Highlights
-
-### Visual Workflow Canvas
-
-- Drag-and-drop block placement
-- Resizable blocks
-- Searchable, package-filtered block library
-- Typed input and output ports
-- Data-flow and control-flow connection concepts
-- Workflow validation and persistence foundation
-
-### Runtime Inspection
-
-- Floating block inspector with configuration and output views
-- Runtime console for workflow events
-- Live path visualization foundation
-- Validation status reporting
-- Token and estimated cost monitoring model for agent calls
-
-### Agent Governance Model
-
-- Agent roles separated from providers and models
-- Architecture for multiple AI providers and local models
-- Human approval checkpoints
-- Deterministic validation and safety gates
-- Controlled action pattern instead of unrestricted AI side effects
-
-### Package Extensibility Foundation
-
-- Core block package
-- Package registry scaffold
-- Generic human input model for structured and document-oriented workflows
-- Artifact and knowledge-management foundations
-- Custom transformation and validation extension direction
-
----
-
-## Core Design Principles
+## 🧱 Core Design Principles
 
 ### 1. Role-first orchestration
-
-A workflow defines responsibilities, rather than hard-coding model brands.
-
-```text
-Proposal Agent
-Validation Agent
-Revision Agent
-Final Review Agent
-Monitoring Agent
-Outcome Review Agent
-```
-
-Each role can later be assigned to a different provider or local model without redesigning the graph itself.
+The canvas defines **responsibilities** (`Proposal`, `Validation`, `Revision`, `Final Review`, `Monitoring`, `Outcome Review`) — not model brands. Each role independently configures its **provider** (OpenAI / Gemini / Anthropic / Ollama) and **model**, so a role can be reassigned without changing graph semantics.
 
 ### 2. Typed connections
-
-Connections are not merely visual arrows. Ports describe the kind of payload or control event a block accepts or emits.
+Ports describe the payload or control event a block accepts or emits, preventing invalid wiring:
 
 ```text
 RawArtifact        → Document Parser
@@ -123,67 +136,58 @@ ApprovedAction     → Controlled Executor
 TokenUsage         → Cost Monitor
 ```
 
-Typed ports help prevent invalid connections and support predictable runtime behavior.
-
-### 3. Data flow and execution control are distinct
-
-A block may receive data without being authorized to perform an action.
-
-```text
-Data edges     = payload transport
-Control edges  = transitions, approvals, and execution routing
-```
+### 3. Data flow ≠ control flow
+**Data edges** carry typed payloads. **Control edges** govern transitions, approvals, and routing. A block can receive data without being authorized to act on it.
 
 ### 4. Controlled actions over unrestricted automation
-
-Actions that affect an external system should be explicit, reviewable, audited, and safety-gated. Custom transformation logic should not silently become an unreviewed execution path.
+Anything that affects an external system must be explicit, reviewable, audited, and safety-gated. Custom transformation logic never silently becomes an unreviewed execution path.
 
 ### 5. Package-based domain extension
-
-The core application remains reusable. Domain-specific workflow assets belong in packages containing their own blocks, templates, prompts, schemas, policies, knowledge, and presentation rules.
+The core stays reusable. Domain assets — blocks, templates, prompts, schemas, policies, knowledge, UI — live in versioned packages.
 
 ---
 
-## Workspace Overview
-
-The editor is designed around a visual workspace with configuration and runtime observability.
+## 🖥️ The Canvas
 
 ```text
 ┌───────────────────────────────────────────────────────────────────────┐
-│ DecisionCanvas Studio                      Validate · Run · Monitor   │
+│ DecisionCanvas Studio                       Validate · Run · Monitor    │
 ├────────────────┬──────────────────────────────────────────────────────┤
-│ Block Library  │                                                      │
-│                │                  Workflow Canvas                     │
-│ Search/Filter  │                                                      │
-│ Core Blocks    │        Typed nodes, signals, routes, branches        │
-│ Packages       │                                                      │
-│                │                                      Floating        │
-│                │                                      Inspector       │
+│ Block Library  │                                                        │
+│                │                   Workflow Canvas                      │
+│ Search/Filter  │                                                        │
+│ Core Blocks    │         Typed nodes, signals, routes, branches         │
+│ Packages       │                                                        │
+│                │                                       Floating          │
+│                │                                       Inspector         │
 ├────────────────┴──────────────────────────────────────────────────────┤
-│ Runtime Console · Events · Warnings · Agent Calls · Token/Cost Logs    │
+│ Runtime Console · Events · Warnings · Agent Calls · Token/Cost Logs     │
 └───────────────────────────────────────────────────────────────────────┘
 ```
 
+**Canvas features**
+- Drag-and-drop, resizable blocks with a searchable, package-filtered library
+- Typed input/output ports with data-flow and control-flow edges
+- Simulink-style orthogonal edge routing with branchable signal nets
+- Floating inspector (Config / Output / Validation tabs)
+- Runtime console with distinguished log types: `[DATA]` `[TRIGGER]` `[AGENT]` `[TOKEN]` `[SKIP]` `[ERROR]`
+- Live data preview dock per symbol × timeframe
+- Workflow validation (type compatibility, cycle detection) and persistence
+
 ---
 
-## Block Model
+## 📦 Block Catalog
 
-### Inputs
+<table>
+<tr><td valign="top" width="50%">
 
-Generic input blocks are intended to support different workflow domains.
-
+**Inputs**
 ```text
-Human Input
-  Text
-  Markdown
-  Structured JSON
-  PDF / DOCX
-  CSV
-  Multiple Files
+Human Input (Text, Markdown,
+  JSON, PDF/DOCX, CSV, Files)
 ```
 
-### Parsing and Transformation
-
+**Parsing & Transformation**
 ```text
 Document Parser
 JSON Mapper
@@ -192,8 +196,7 @@ Custom Transform
 Python Validator
 ```
 
-### Knowledge and Memory
-
+**Knowledge & Memory**
 ```text
 Knowledge Base
 Runtime Memory
@@ -201,23 +204,18 @@ Archive Lookup
 Policy Library
 ```
 
-Knowledge resources can be connected explicitly to the agents that consume them, making context usage visible and auditable.
+</td><td valign="top" width="50%">
 
-### Agents
-
+**Agents**
 ```text
 Generic Agent Block
-  Role
-  Provider
-  Model
+  Role · Provider · Model
   Credential Reference
-  Prompt
-  Response Schema
-  Connected Knowledge and Memory
+  Prompt · Response Schema
+  Connected Knowledge/Memory
 ```
 
-### Validation and Control
-
+**Validation & Control**
 ```text
 Schema Validator
 Application Safety Gate
@@ -226,246 +224,207 @@ Conditional Router
 Manual Route Switch
 ```
 
-### Observation and Audit
-
+**Observation, Audit & Actions**
 ```text
-Runtime Console
-Block Output Inspector
-Timeline Viewer
-Token / Cost Monitor
+Runtime Console · Output Inspector
+Timeline Viewer · Token/Cost Monitor
 Audit Storage
+Result Export · Approval-Bound Executor
 ```
 
-### Controlled Actions
-
-```text
-Result Export
-Approval-Bound Executor
-Controlled External Action
-```
+</td></tr>
+</table>
 
 ---
 
-## Package Architecture
+## 🧩 Package Architecture
 
-DecisionCanvas Studio is designed around reusable packages rather than separate application forks.
+The core application is reusable; domain-specific assets ship as packages rather than forks.
 
 ```text
 packages/
-  core_blocks/
-    package.yaml
-    blocks/
-
-  <domain_package>/
-    package.yaml
-    blocks/
-    templates/
-    prompts/
-    schemas/
-    policies/
-    knowledge/
-    ui/
+├─ core_blocks/              # generic blocks usable by any workflow
+│  ├─ package.yaml
+│  └─ blocks/
+│
+└─ trading_ict/              # first domain reference package
+   ├─ package.yaml
+   ├─ blocks/
+   ├─ templates/             # ready-to-load workflow graphs
+   ├─ prompts/
+   ├─ schemas/
+   ├─ policies/              # deterministic governance & safety rules
+   └─ knowledge/
 ```
-
-A package may define:
 
 | Resource | Purpose |
 |---|---|
-| `package.yaml` | Identity, version, and required capabilities |
+| `package.yaml` | Identity, version, required capabilities |
 | `blocks/` | Package-specific block definitions |
 | `templates/` | Ready-to-load workflow graphs |
-| `prompts/` | Agent instructions for the workflow |
+| `prompts/` | Agent instructions |
 | `schemas/` | Structured input/output contracts |
-| `policies/` | Deterministic governance and safety rules |
+| `policies/` | Deterministic governance & safety rules |
 | `knowledge/` | Optional reference materials |
-| `ui/` | Package-specific presentation metadata |
+| `ui/` | Presentation metadata |
 
-Long-term, packages can be installed and shared as versioned bundles without requiring users to modify the application source code.
+> The package registry (`packages/registry.py`) is authoritative — the block library, templates, and prompt/schema resolution read from `packages/` first.
 
----
-
-## Possible Applications
-
-The same orchestration model can support many kinds of workflows:
-
-- Document review and evidence-based rewriting
-- Candidate/profile comparison workflows
-- Operational risk review
-- Incident triage and postmortem analysis
-- Time-series monitoring and controlled decision support
-- Compliance-oriented human-in-the-loop automation
-
-For example, a document-oriented package may accept a job description, an existing resume, and user constraints, then orchestrate requirement extraction, evidence validation, revision proposals, final review, and document export—while preventing unsupported claims.
+**Possible domains using the same engine:** document review & evidence-based rewriting, candidate/profile comparison, operational risk review, incident triage & postmortems, time-series monitoring with controlled decision support, and compliance-oriented human-in-the-loop automation.
 
 ---
 
-## Technology Stack
+## 🛠️ Tech Stack
 
 | Layer | Technology |
 |---|---|
-| Frontend | Next.js, React, TypeScript |
-| Visual Canvas | XYFlow / React Flow-based workflow editor |
-| Backend | FastAPI, Python |
-| Validation | Pydantic and JSON-schema-oriented contracts |
-| Local Persistence | SQLite and local artifact storage |
-| Agent Integration | Provider-adapter architecture |
-| Runtime Model | Typed blocks, events, gates, audit traces |
+| **Frontend** | Next.js · React · TypeScript |
+| **Visual Canvas** | XYFlow / React Flow · lightweight-charts |
+| **Backend** | FastAPI · Python 3.11+ · Uvicorn |
+| **Contracts & Validation** | Pydantic v2 · pydantic-settings · JSON-schema-oriented contracts |
+| **Data** | pandas · numpy · CCXT (read-only market data) |
+| **Agent Providers** | OpenAI · Google Gemini · Anthropic · Ollama (provider-adapter architecture) |
+| **Persistence** | SQLite · local artifact storage |
+| **Deploy** | `docker-compose` · local launcher |
 
 ---
 
-## Repository Structure
+## 🗂️ Repository Structure
 
 ```text
 decisioncanvas-studio/
 ├─ frontend/
 │  └─ src/
-│     ├─ studio/                # Canvas editor, inspector, runtime console
-│     ├─ packages/              # Frontend block catalogs
-│     ├─ lib/                   # Backend API integration
-│     └─ types/                 # Workflow and runtime types
+│     ├─ studio/        # Canvas editor, inspector, runtime console, edges
+│     ├─ packages/      # Frontend block catalogs
+│     ├─ lib/           # Backend API integration
+│     └─ types/         # Workflow & runtime types
 │
 ├─ backend/
 │  └─ app/
-│     ├─ workflow_engine/       # Graph validation and runtime foundations
-│     ├─ packages/              # Package registry
-│     ├─ services/              # Artifacts, credentials, knowledge, audit
-│     ├─ agents/                # Agent/provider routing
-│     └─ schemas.py             # API and runtime contracts
+│     ├─ workflow_engine/  # Models, compiler (validation), runtime, templates
+│     ├─ agents/           # Agent/provider routing
+│     ├─ providers/        # Provider registry (OpenAI/Gemini/Anthropic/Ollama)
+│     ├─ services/         # Decision pipeline, execution safety, credentials
+│     ├─ exchange/         # Read-only CCXT market data
+│     ├─ packages/         # Package registry
+│     └─ schemas.py        # API & runtime contracts
 │
-├─ packages/
-│  └─ core_blocks/              # Public reusable block definitions
-│
-├─ data/                        # Local runtime/user data; not source-controlled
-├─ main.py                      # Local launcher
+├─ packages/            # Authoritative domain packages (core_blocks, trading_ict)
+├─ docs/                # Architecture, data model, canvas UX, handoff specs
+├─ data/                # Local runtime/user data (never committed)
+├─ docker-compose.yml
+├─ main.py              # All-in-one local launcher
 └─ README.md
 ```
 
 ---
 
-## Getting Started
+## 🚀 Getting Started
 
 ### Prerequisites
+- **Python 3.11+**
+- **Node.js + npm**
 
-- Python 3.11+
-- Node.js and npm
-
-### Launch locally
-
+### Option A — All-in-one launcher (recommended)
 From the repository root:
 
 ```bash
 python main.py
 ```
 
-The launcher starts:
+This installs dependencies and starts both servers:
 
 ```text
-Frontend  http://localhost:3000
-Backend   http://localhost:8000
-API Docs  http://localhost:8000/docs
+Frontend   http://localhost:3000
+Backend    http://localhost:8000
+API Docs   http://localhost:8000/docs
 ```
 
-### Environment configuration
+Environment overrides: `BACKEND_PORT`, `FRONTEND_PORT`, `SKIP_INSTALL=1`, `NO_BROWSER=1`.
 
-Create a local `.env` based on `.env.example`. Credentials should be configured locally and referenced in workflows by alias only.
+### Option B — Docker
 
-```text
-Workflow stores:   OPENAI_DEFAULT
-Local secret store: actual API key
+```bash
+docker compose up
 ```
 
-Never commit `.env`, credential stores, local databases, uploaded artifacts, or runtime logs.
+### Option C — Run services individually
+
+```bash
+# Backend
+cd backend
+python -m uvicorn app.main:app --reload      # http://localhost:8000
+
+# Frontend (separate terminal)
+cd frontend
+npm install
+npm run dev                                  # http://localhost:3000
+```
+
+### Running tests / build
+
+```bash
+python -m pytest backend/tests -q            # backend tests
+cd frontend && npm run build                 # production build + type check
+```
 
 ---
 
-## Security and Safety Principles
+## 🔒 Configuration & Safety
 
-DecisionCanvas Studio is intended for workflows that may eventually influence external actions. The public core follows these principles:
+Create a local `.env` (based on `.env.example`). The platform is built to eventually influence external actions, so safety is enforced server-side and disabled by default.
 
-- Secrets are referenced by aliases, not embedded in workflow exports.
-- Human approval can be required before controlled actions.
-- Deterministic safety gates remain separate from AI judgment.
-- Audit records should capture meaningful workflow transitions.
-- Custom scripts should be treated as trusted-local only unless securely sandboxed.
-- External actions should be explicit, reviewable, and policy-controlled.
+**Key flags**
+
+```env
+demo_mode=true          # mock data everywhere
+agent_mode=mock         # mock | api  (mock vs real provider calls)
+allow_live_orders=false # master live-action safety gate
+```
+
+**Safety principles**
+- 🔑 **Secrets are alias references only** (`OPENAI_DEFAULT`, `BINANCE_READ_ONLY`, …). Raw keys never appear in workflow JSON, package exports, or logs.
+- 🧱 **Deterministic safety gates** stay separate from AI judgment and run after the final AI decision.
+- 🙋 **Human approval** can be required before any controlled action.
+- 🧾 **Audit records** capture meaningful workflow transitions.
+- 🧪 **Custom scripts** (`python_transform`) are trusted-local only and may never submit/cancel orders, change leverage, or move assets.
+- 📉 **Live actions** require simultaneous satisfaction of: final-authority PASS, safety-gate allowed, explicit human approval, `allow_live_orders=true`, a valid non-read-only credential, risk checks, and duplicate-action protection.
+
+> Never commit `.env`, credential stores, local databases, uploaded artifacts, or runtime logs.
 
 ---
 
-## Current Status
+## 📈 Project Status & Roadmap
 
-DecisionCanvas Studio is an evolving prototype.
+DecisionCanvas Studio is an **active prototype** (`v0.3.0`).
 
-### Implemented or under active integration
-
-- Visual workflow canvas
-- Core block catalog and package registry foundation
-- Typed workflow model
-- Floating configuration/output inspector
-- Runtime console foundation
-- Generic input and artifact direction
-- Agent/provider abstraction direction
+**Implemented / under active integration**
+- Visual workflow canvas with typed model and validation
+- Core block catalog + package registry foundation
+- Floating configuration/output inspector and runtime console
+- Generic input/artifact model and agent/provider abstraction
 - Validation and controlled-action concepts
 
-### Ongoing work
+**Roadmap**
 
-- Fully generic graph execution for arbitrary user-built workflows
-- Robust Simulink-style editable signal routing
-- Installable package import/export
-- Additional document-oriented workflow packages
-- Rich runtime replay and audit views
-- Secure isolation for custom code extensions
-
----
-
-## Roadmap
-
-### Phase 1 — Core Editor Stabilization
-
-- Reliable visual connection editing and signal routing
-- Package-aware block library
-- Runtime inspector and console refinements
-- Workflow persistence and validation
-
-### Phase 2 — Generic Runtime Engine
-
-- Node-by-node execution engine
-- Typed payload propagation
-- Control-route evaluation
-- Per-node runtime output history
-- Token/cost and audit event aggregation
-
-### Phase 3 — Package Ecosystem
-
-- Package import/export format
-- Package manager UI
-- Versioned package manifests
-- Required credential and capability declarations
-
-### Phase 4 — Document Workflow Reference Package
-
-- Multi-format human input
-- Document parsing and structured evidence extraction
-- Multi-agent revision and review pipeline
-- Document comparison and export outputs
+| Phase | Focus |
+|---|---|
+| **1 — Core Editor** | Reliable connection editing & signal routing, package-aware library, persistence/validation |
+| **2 — Generic Runtime** | Node-by-node execution, typed payload propagation, control-route evaluation, per-node history, token/cost & audit aggregation |
+| **3 — Package Ecosystem** | Import/export format, package manager UI, versioned manifests, capability declarations |
+| **4 — Document Reference Package** | Multi-format input, evidence extraction, multi-agent revision/review, comparison & export (Resume Optimizer) |
 
 ---
 
-## Portfolio Context
+## 📄 License
 
-This project explores the engineering required to transform loosely connected AI calls into a structured, visual, auditable decision-workflow platform:
-
-- role-based multi-agent orchestration
-- typed interfaces and validation
-- block-based visual composition
-- human-in-the-loop governance
-- controlled actions
-- runtime observability
-- provider and package extensibility
-
-It is designed as a platform foundation rather than a fixed single-domain application.
+A license has not yet been selected. **Add an appropriate license before distributing the project or accepting external contributions.**
 
 ---
 
-## License
+<div align="center">
 
-Add an appropriate license before distributing the project or accepting external contributions.
+*DecisionCanvas Studio explores the engineering needed to turn loosely connected AI calls into a structured, visual, auditable decision-workflow platform — role-based orchestration, typed interfaces, human-in-the-loop governance, controlled actions, runtime observability, and package extensibility.*
+
+</div>
